@@ -119,6 +119,13 @@ pub enum AgentEvent {
         name: String,
         content: String,
         is_error: bool,
+        /// The call was handled without running: a hook or the user denied it, nobody
+        /// could approve it, or the turn was stopped or cancelled first. `content` says
+        /// why. A call to a tool that doesn't exist or is no longer offered is
+        /// `is_error` with `not_run: false`: nothing denied it, the model got it wrong.
+        /// Absent in streams from builds before it existed, read as `false`.
+        #[serde(default)]
+        not_run: bool,
         duration_ms: u64,
         #[serde(default, skip_serializing_if = "Value::is_null")]
         metadata: Value,
@@ -285,6 +292,7 @@ mod tests {
                 name: s(),
                 content: s(),
                 is_error: false,
+                not_run: false,
                 duration_ms: 0,
                 metadata: Value::Null,
             },
@@ -443,5 +451,14 @@ mod tests {
             json!({"kind": "hook_stop", "hook": "", "reason": ""})
         );
         assert_eq!(by_type("tool_source")["source"], "");
+    }
+
+    /// Streams from older builds have no `not_run`; they still read, as `false`.
+    #[test]
+    fn a_tool_call_end_without_not_run_still_reads() {
+        let old = json!({"type": "tool_call_end", "id": "c", "name": "bash",
+                         "content": "x", "is_error": true, "duration_ms": 1});
+        let e: AgentEvent = serde_json::from_value(old).unwrap();
+        assert!(matches!(e, AgentEvent::ToolCallEnd { not_run: false, .. }));
     }
 }

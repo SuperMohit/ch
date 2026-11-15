@@ -215,4 +215,109 @@ impl TerminationReason {
     pub fn is_success(&self) -> bool {
         matches!(self, Self::Done)
     }
+
+    /// The exit code `ch -p` ends with for this reason. The codes belong to the
+    /// headless frontend's contract; they live here so other programs (the eval
+    /// runner) can read them without depending on a frontend. [`Self::EXIT_CODES`] lists
+    /// them all, and the README and `ch --help` repeat them.
+    pub fn exit_code(&self) -> i32 {
+        match self {
+            Self::Done => 0,
+            Self::Error { .. } => 1,
+            Self::StepLimit => 2,
+            Self::ContextOverflow { .. } => 3,
+            Self::HookStop { .. } => 4,
+            Self::PromptDenied { .. } => 5,
+            Self::Refused => 6,
+            Self::Cancelled => 130,
+        }
+    }
+
+    /// Whether the turn ended because something failed (the provider, after retries),
+    /// rather than for a reason of its own (done, a limit, a hook, the user).
+    pub fn is_error(&self) -> bool {
+        match self {
+            Self::Error { .. } => true,
+            Self::Done
+            | Self::Refused
+            | Self::StepLimit
+            | Self::ContextOverflow { .. }
+            | Self::HookStop { .. }
+            | Self::PromptDenied { .. }
+            | Self::Cancelled => false,
+        }
+    }
+
+    /// Every exit code `ch -p` uses for a turn's end, for programs that read an exit
+    /// code without a `TerminationReason` to hand.
+    pub const EXIT_CODES: &[ExitCode] = &[
+        ExitCode::new(0, "done", false),
+        ExitCode::new(1, "error", true),
+        ExitCode::new(2, "step_limit", false),
+        ExitCode::new(3, "context_overflow", false),
+        ExitCode::new(4, "hook_stop", false),
+        ExitCode::new(5, "prompt_denied", false),
+        ExitCode::new(6, "refused", false),
+        ExitCode::new(130, "cancelled", false),
+    ];
+}
+
+/// One of `ch -p`'s exit codes: see [`TerminationReason::EXIT_CODES`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExitCode {
+    pub code: i32,
+    /// The reason's [`TerminationReason::label`].
+    pub label: &'static str,
+    /// [`TerminationReason::is_error`] for that reason.
+    pub error: bool,
+}
+
+impl ExitCode {
+    const fn new(code: i32, label: &'static str, error: bool) -> Self {
+        Self { code, label, error }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Fails to compile when a reason is added, so the list below gets it too.
+    fn covered(r: &TerminationReason) {
+        match r {
+            TerminationReason::Done
+            | TerminationReason::Error { .. }
+            | TerminationReason::StepLimit
+            | TerminationReason::ContextOverflow { .. }
+            | TerminationReason::HookStop { .. }
+            | TerminationReason::PromptDenied { .. }
+            | TerminationReason::Refused
+            | TerminationReason::Cancelled => {}
+        }
+    }
+
+    #[test]
+    fn exit_codes_lists_every_reason_with_its_code_and_label() {
+        let s = String::new;
+        let all = [
+            TerminationReason::Done,
+            TerminationReason::Error { message: s() },
+            TerminationReason::StepLimit,
+            TerminationReason::ContextOverflow { message: s() },
+            TerminationReason::HookStop {
+                hook: s(),
+                reason: s(),
+            },
+            TerminationReason::PromptDenied { reason: s() },
+            TerminationReason::Refused,
+            TerminationReason::Cancelled,
+        ];
+        all.iter().for_each(covered);
+        // A reason added to the enum breaks `covered` above, next to this list.
+        let from_reasons: Vec<ExitCode> = all
+            .iter()
+            .map(|r| ExitCode::new(r.exit_code(), r.label(), r.is_error()))
+            .collect();
+        assert_eq!(from_reasons, TerminationReason::EXIT_CODES);
+    }
 }

@@ -1904,12 +1904,13 @@ async fn a_call_skipped_after_a_stop_still_has_a_start_and_an_end() {
     for e in received(&mut rx) {
         match e {
             AgentEvent::ToolCallStart { id, .. } => starts.push(id),
-            AgentEvent::ToolCallEnd { id, .. } => ends.push(id),
+            AgentEvent::ToolCallEnd { id, not_run, .. } => ends.push((id, not_run)),
             _ => {}
         }
     }
     assert_eq!(starts, ["a", "b"]);
-    assert_eq!(ends, ["a", "b"]);
+    // The skipped call says so; the one that ran doesn't.
+    assert_eq!(ends, [("a".to_string(), false), ("b".to_string(), true)]);
 }
 
 #[tokio::test]

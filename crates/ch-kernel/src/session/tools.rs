@@ -142,7 +142,7 @@ impl Session {
                     }
                     output.content.push_str(note);
                 }
-                self.emit_tool_end(&call, &output, ms);
+                self.emit_tool_end(&call, &output, not_run, ms);
                 results.push(tool_result(&call.id, output));
             }
         }
@@ -324,12 +324,13 @@ impl Session {
         }
     }
 
-    fn emit_tool_end(&self, call: &ToolCall, output: &ToolOutput, duration_ms: u64) {
+    fn emit_tool_end(&self, call: &ToolCall, output: &ToolOutput, not_run: bool, duration_ms: u64) {
         self.events.emit(AgentEvent::ToolCallEnd {
             id: call.id.clone(),
             name: call.name.clone(),
             content: output.content.clone(),
             is_error: output.is_error,
+            not_run,
             duration_ms,
             metadata: output.metadata.clone(),
         });
