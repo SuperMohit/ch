@@ -119,6 +119,10 @@ ch-external-host = { workspace = true, optional = true }
 [target.'cfg(target_os = "linux")'.dependencies]
 nix.workspace = true
 
+# The socket that carries the environment across the re-exec; see `src/env_handoff.rs`.
+[target.'cfg(target_os = "macos")'.dependencies]
+nix = { workspace = true, features = ["fs", "signal", "socket"] }
+
 [dev-dependencies]
 # The eval pipeline test drives this crate's `ch` binary through ch-eval's host backend.
 ch-eval = { workspace = true, features = ["host-backend"] }

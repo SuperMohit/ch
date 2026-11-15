@@ -4,6 +4,11 @@ use clap::Parser;
 
 use ch_cli::{Cli, builtin_plugins, config, logging};
 
+// Private to the binary: `hide` is only sound before any thread starts, which only
+// `main` can promise. The unit tests run on every platform.
+#[cfg(any(target_os = "macos", test))]
+mod env_handoff;
+
 fn main() {
     harden();
     let code = real_main();
@@ -14,8 +19,7 @@ fn main() {
 /// Marks this process as not dumpable, so other processes of the same user, such as
 /// the model's commands, can't read its environment (with the API key), memory or open
 /// files through `/proc/<pid>` or attach to it with ptrace, and no core dump is written.
-/// Programs `ch` starts are dumpable again once they `exec`. Linux only; elsewhere
-/// nothing changes.
+/// Programs `ch` starts are dumpable again once they `exec`.
 #[cfg(target_os = "linux")]
 fn harden() {
     if let Err(e) = nix::sys::prctl::set_dumpable(false) {
@@ -23,7 +27,16 @@ fn harden() {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+/// Moves the environment (with the API key) out of what other processes of the same
+/// user can read with `ps -wwE`, by re-executing `ch` with it in a socket; see
+/// `env_handoff.rs`. Runs before any thread starts, as it must.
+#[cfg(target_os = "macos")]
+fn harden() {
+    env_handoff::hide();
+}
+
+/// Elsewhere nothing changes.
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn harden() {}
 
 fn real_main() -> i32 {
