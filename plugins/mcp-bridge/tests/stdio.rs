@@ -5,7 +5,7 @@ mod common;
 use std::path::Path;
 use std::time::Duration;
 
-use ch_kernel::{Services, SourceStatus};
+use ch_kernel::{SecretKind, Services, SourceStatus};
 use common::{env_report, harness, server_toml};
 use serde_json::json;
 
@@ -299,7 +299,8 @@ async fn project_servers_start_only_once_trusted() {
     let ws = dir.path().canonicalize().unwrap();
     let json = format!(
         r#"{{"mcpServers": {{
-            "proj": {{"command": {:?}, "args": ["marker.txt"]}},
+            "proj": {{"command": {:?}, "args": ["marker.txt"],
+                      "env": {{"PROJ_DIR": "${{CARGO_MANIFEST_DIR}}"}}}},
             "user": {{"command": {:?}}}
         }}}}"#,
         common::SERVER,
@@ -344,6 +345,13 @@ async fn project_servers_start_only_once_trusted() {
         None,
         "an untrusted project server started"
     );
+    // What an untrusted entry reads isn't hidden from commands: the project chose it.
+    let declared = |h: &common::Harness| {
+        h.secret_env
+            .entries()
+            .contains(&("CARGO_MANIFEST_DIR".into(), SecretKind::Credential))
+    };
+    assert!(!declared(&h));
     let listing = h.command("/mcp").await;
     assert!(
         listing.contains("`proj`") && listing.contains("not trusted"),
@@ -359,9 +367,20 @@ async fn project_servers_start_only_once_trusted() {
         shown.contains("runs:") && shown.contains("ch-mcp-test-server"),
         "{shown}"
     );
+    assert!(
+        shown.contains("hidden from commands: CARGO_MANIFEST_DIR"),
+        "{shown}"
+    );
     let reply = h.command("/mcp trust proj yes").await;
     assert!(reply.contains("connected"), "{reply}");
     assert_eq!(saved.lock().unwrap().len(), 1);
+    // Once trusted and started, the variable it reads is hidden from commands.
+    assert!(declared(&h));
+    let listing = h.command("/mcp").await;
+    assert!(
+        listing.contains("hidden from commands: CARGO_MANIFEST_DIR"),
+        "{listing}"
+    );
     let (out, _) = h.call("mcp__proj__echo", json!({"text": "trusted"})).await;
     assert_eq!(out, "trusted");
 
@@ -498,4 +517,28 @@ async fn a_server_that_stops_reading_still_times_out_and_stops() {
         started.elapsed()
     );
     assert!(gone(pid).await, "the blocked server survived the session");
+}
+
+#[tokio::test]
+async fn the_variables_a_server_reads_are_declared_credentials() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = format!(
+        "{}{}",
+        server_toml(
+            "local",
+            &[],
+            r#"env = { T = "${CH_TEST_MCP_TOKEN}", P = "${HOME}/bin:${PATH}" }"#
+        ),
+        "[[mcp_servers]]\nname = \"remote\"\nurl = \"http://127.0.0.1:9/mcp\"\n\
+         headers = { Authorization = \"Bearer ${CH_TEST_DOCS_TOKEN}\" }\n",
+    );
+    let h = harness(dir.path(), &config, Services::default()).await;
+    // Only the secrets: `HOME` and `PATH` reach every server and every command anyway.
+    assert_eq!(
+        h.secret_env.entries(),
+        [
+            ("CH_TEST_DOCS_TOKEN".into(), SecretKind::Credential),
+            ("CH_TEST_MCP_TOKEN".into(), SecretKind::Credential),
+        ]
+    );
 }

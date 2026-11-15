@@ -72,6 +72,8 @@ fn text(t: &str) -> ModelResponse {
 pub struct Harness {
     pub session: Session,
     pub model: Model,
+    /// The variables plugins declared secret, as executors read them.
+    pub secret_env: SecretEnv,
 }
 
 /// `[[mcp_servers]]` running the test server as `name`, with `extra` TOML lines.
@@ -94,12 +96,17 @@ pub async fn harness(workspace: &Path, config: &str, services: Services) -> Harn
     let config = Config::parse(&format!("[model]\nid = \"test-model\"\n{config}")).unwrap();
     let registry =
         RegistryBuilder::build_with_services(plugins, &config, workspace, services).unwrap();
+    let secret_env = registry.secret_env.clone();
     let mut session = Session::builder(Arc::new(registry), Arc::new(config))
         .workspace(workspace)
         .build()
         .unwrap();
     session.start().await;
-    Harness { session, model }
+    Harness {
+        session,
+        model,
+        secret_env,
+    }
 }
 
 impl Harness {

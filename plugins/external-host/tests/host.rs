@@ -534,3 +534,31 @@ async fn a_start_that_fails_while_the_session_ends_leaves_nothing_running() {
         "the plugin's group survived an aborted start"
     );
 }
+
+#[test]
+fn the_variables_a_plugin_reads_are_declared_credentials() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().join("home");
+    add_plugin(
+        &home,
+        "on",
+        &[],
+        r#"env = { T = "${CH_TEST_EXT_TOKEN}", P = "${HOME}/bin" }"#,
+    );
+    add_plugin(&home, "off", &[], r#"env = { T = "${CH_TEST_OFF_TOKEN}" }"#);
+    let mut services = Services::default();
+    services.provide(Arc::new(ChHome(home)));
+    let config = Config::parse("[plugins.external-host]\ndisable = [\"off\"]").unwrap();
+    let registry = RegistryBuilder::build_with_services(
+        vec![ch_external_host::plugin()],
+        &config,
+        dir.path(),
+        services,
+    )
+    .unwrap();
+    // Not `HOME`, which every plugin and command gets, nor a disabled plugin's.
+    assert_eq!(
+        registry.secret_env.entries(),
+        [("CH_TEST_EXT_TOKEN".into(), SecretKind::Credential)]
+    );
+}

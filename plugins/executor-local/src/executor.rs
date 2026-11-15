@@ -1,11 +1,12 @@
 //! [`LocalExecutor`]: runs commands as local processes.
 
+use std::collections::BTreeSet;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
 use async_trait::async_trait;
-use ch_kernel::{ExecRequest, ExecResult, Executor, SecretEnv};
+use ch_kernel::{ExecRequest, ExecResult, Executor, SecretEnv, SecretKind};
 use nix::unistd::Pid;
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
@@ -34,6 +35,8 @@ pub struct LocalExecutor {
     /// Removed from every command's environment when it starts, so the model can't
     /// read a provider's API key with `printenv` or `echo $VAR`.
     secrets: SecretEnv,
+    /// Credentials that commands get anyway (`keep_env`). Never a key.
+    kept: BTreeSet<String>,
 }
 
 impl Default for LocalExecutor {
@@ -55,25 +58,49 @@ impl LocalExecutor {
         for name in DEFAULT_KEY_VARS {
             secrets.add(name);
         }
-        Self { config, secrets }
+        // The setting applies here, so no user of `new` can forget it.
+        let kept = config.keep_env.iter().cloned().collect();
+        Self {
+            config,
+            secrets,
+            kept,
+        }
     }
 
     /// Hides every variable in `secrets`, the set plugins declare into, as it stands
     /// when each command starts. The names this executor already hides are added to it.
     pub fn hide_secrets(mut self, secrets: SecretEnv) -> Self {
-        for name in self.secrets.names() {
-            secrets.add(&name);
+        for (name, kind) in self.secrets.entries() {
+            match kind {
+                SecretKind::Key => secrets.add(&name),
+                SecretKind::Credential => secrets.add_credential(&name),
+            }
         }
         self.secrets = secrets;
         self
     }
 
-    /// Also removes `names` from every command's environment.
+    /// Also removes `names`, provider API keys, from every command's environment, even
+    /// if [`LocalExecutor::keep_env`] names them.
     pub fn hide_env(self, names: impl IntoIterator<Item = String>) -> Self {
         for name in names {
             self.secrets.add(&name);
         }
         self
+    }
+
+    /// Leaves `names` in commands' environment when they are credentials a plugin
+    /// declared, such as a token an MCP server's config reads that `gh` needs too. A
+    /// provider's key ([`SecretKind::Key`]) stays hidden.
+    pub fn keep_env(mut self, names: impl IntoIterator<Item = String>) -> Self {
+        self.kept.extend(names);
+        self
+    }
+
+    /// Whether a declared secret is removed from commands: always for a key, and for a
+    /// credential unless `keep_env` names it.
+    fn hides(&self, name: &str, kind: SecretKind) -> bool {
+        kind == SecretKind::Key || !self.kept.contains(name)
     }
 
     fn build_command(&self, request: &ExecRequest) -> Command {
@@ -93,8 +120,10 @@ impl LocalExecutor {
             cmd.env(k, v);
         }
         // After the request's own values, so a caller can't put a hidden one back.
-        for name in self.secrets.names() {
-            cmd.env_remove(name);
+        for (name, kind) in self.secrets.entries() {
+            if self.hides(&name, kind) {
+                cmd.env_remove(name);
+            }
         }
         for (k, v) in FIXED_ENV {
             cmd.env(k, v);

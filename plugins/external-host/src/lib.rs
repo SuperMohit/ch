@@ -5,7 +5,11 @@
 //! `<ch home>/plugins/` with the session, in its own process group with a cleared
 //! environment (`PATH`, `HOME`, `USER`, `LANG`, `TERM`, `TMPDIR`, `SHELL`,
 //! `CH_WORKSPACE`, `CH_PLUGIN_DIR` and the manifest's `env`), in the plugin's
-//! directory. What it declares at `initialize` becomes:
+//! directory. The variables its `env` reads (`${MY_TOKEN}`) are declared credentials, so
+//! commands the model runs don't get them (except the inherited ones above;
+//! `[plugins.executor-local] keep_env` gives one back; the plugin's own environment
+//! stays readable by other processes of the same user). What it declares at
+//! `initialize` becomes:
 //!
 //! - **tools** named `ext__<plugin>__<tool>`, through a kernel tool source, so they can
 //!   change mid-session (`tools/changed`) and are withdrawn if the plugin exits;
@@ -94,6 +98,9 @@ impl Plugin for ExternalHostPlugin {
         for m in found {
             if config.disable.contains(&m.name) {
                 continue;
+            }
+            for name in m.credential_variables() {
+                cx.add_credential_env(&name);
             }
             let prefix = m.prefix();
             let read_only: Vec<String> = config

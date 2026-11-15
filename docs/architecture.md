@@ -104,7 +104,7 @@ sequenceDiagram
 | **ContextStrategy** | 1 | `view(&History, Budget, cx) -> View`, `compact(&History, Budget, &CompactRequest, cx) -> CompactOutcome` | `context` (`none` / `elide` / `summarize` / `staged`) |
 | **Command** (slash) | many | `name()`, `run(args, &CmdCx) -> Outcome` | `commands-core`, `commands-markdown` |
 | **EventSink** | many | `handle(&AgentEvent)`, `flush()` | `telemetry-langfuse`, `telemetry-jsonl` |
-| **Executor** | 1 | `run(cmd, cwd, timeout, cancel) -> ExecResult`; removes the variables plugins declared secret (`SecretEnv`) | `executor-local`, `executor-docker` |
+| **Executor** | 1 | `run(cmd, cwd, timeout, cancel) -> ExecResult`; removes the variables plugins declared secret (`SecretEnv`): provider keys always, credentials such as MCP tokens unless `keep_env` names them | `executor-local`, `executor-docker` |
 | **Approver** | 1 (usually from the frontend) | `ask(&ApprovalRequest) -> Approval` | `repl` (interactive), `auto-deny`, `auto-allow` |
 | **Frontend** | 1 | `run(SessionHandle) -> Result<()>` | `repl`, `print` (headless/JSON), later `tui` |
 | **Service** | many, typed | shared state such as `FileState`, `PlanStore`, `PathGuard` | provided and consumed by plugins |
@@ -162,6 +162,9 @@ id = "..."
 enable  = ["tools-fs", "tool-bash", "tool-web-fetch", "planning", "context", "stuck", "diagnostics", "telemetry-langfuse"]
 disable = []
 
+[plugins.executor-local]
+keep_env = ["GITHUB_TOKEN"]      # give a hidden server token back to commands (gh needs it)
+
 [plugins.context]
 strategy = "staged"             # none | elide | summarize | staged
 soft = 0.60
@@ -172,7 +175,8 @@ recent = 0.30
 name = "github"                  # tools become mcp__github__<tool>
 command = "github-mcp-server"
 args = ["stdio"]
-env = { GITHUB_TOKEN = "${GITHUB_TOKEN}" }   # the only variables it gets besides PATH, HOME, ...
+env = { GITHUB_TOKEN = "${GITHUB_TOKEN}" }   # the only variables it gets besides PATH, HOME, ...;
+                                             # ${VAR}s read here are hidden from bash commands
 read_only_tools = ["get_issue"]  # exact names; the server's own hints are ignored
 
 [[mcp_servers]]
