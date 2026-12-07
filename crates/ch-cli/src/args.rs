@@ -143,3 +143,24 @@ impl ApproverArg {
         }
     }
 }
+
+#[cfg(test)]
+mod exit_code_help {
+    use clap::CommandFactory;
+
+    /// `ch --help` lists every exit code `ch -p` uses.
+    #[test]
+    fn the_help_lists_every_exit_code() {
+        let help = super::Cli::command()
+            .get_long_about()
+            .map(|s| s.to_string())
+            .unwrap_or_default();
+        for e in ch_kernel::TerminationReason::EXIT_CODES {
+            assert!(
+                help.contains(&format!("{} ", e.code)),
+                "{} missing from:\n{help}",
+                e.code
+            );
+        }
+    }
+}

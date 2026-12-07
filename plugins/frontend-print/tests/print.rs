@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
-use ch_frontend_print::{OutputFormat, PrintOptions, PrintResult, exit_code, run_with};
+use ch_frontend_print::{OutputFormat, PrintOptions, PrintResult, run_with};
 use ch_kernel::reexports::CancellationToken;
 use ch_kernel::*;
 use futures::stream;
@@ -307,7 +307,7 @@ async fn step_limit_maps_to_exit_code_2() {
     let (r, _, err) = run(s, OutputFormat::Text, false).await;
     assert_eq!(r.reason, "step_limit");
     assert!(err.contains("ch: stopped (step_limit)"), "{err}");
-    assert_eq!(exit_code(&TerminationReason::StepLimit), 2);
+    assert_eq!(TerminationReason::StepLimit.exit_code(), 2);
 }
 
 #[tokio::test]

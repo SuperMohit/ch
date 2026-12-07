@@ -145,7 +145,8 @@ fn clean(cost: f64) -> f64 {
     crate::ledger::clean_cost(cost)
 }
 
-/// The start of a tool result that didn't run (see the kernel's tool dispatch).
+/// The start of a tool result that didn't run, for streams of builds from before
+/// `tool_call_end` carried `not_run`.
 const NOT_RUN: &[&str] = &["Permission denied (", "Not run:", "The user denied"];
 
 /// The longest line read from `events.jsonl`; a longer one is skipped as unreadable.
@@ -242,8 +243,14 @@ fn read_line(out: &mut Stream, line: &str) {
                     .get("metadata")
                     .and_then(|m| m.get("failure"))
                     .and_then(Value::as_str);
-                let content = str_field("content");
-                if failure.is_none() && NOT_RUN.iter().any(|p| content.starts_with(p)) {
+                let not_run = match event.get("not_run").and_then(Value::as_bool) {
+                    Some(flag) => flag,
+                    None => {
+                        let content = str_field("content");
+                        failure.is_none() && NOT_RUN.iter().any(|p| content.starts_with(p))
+                    }
+                };
+                if not_run {
                     bump(&mut out.signals.tool_denials, tool);
                 } else {
                     let reason = failure.unwrap_or("error");
@@ -297,6 +304,7 @@ mod tests {
             name: name.into(),
             content: "out".into(),
             is_error,
+            not_run: false,
             duration_ms: 3,
             metadata,
         }
@@ -487,18 +495,23 @@ mod tests {
 
     #[test]
     fn denied_calls_are_not_tool_errors() {
-        let denied = |content: &str| AgentEvent::ToolCallEnd {
+        let end = |content: &str, not_run: bool| AgentEvent::ToolCallEnd {
             id: "c".into(),
             name: "bash".into(),
             content: content.into(),
             is_error: true,
+            not_run,
             duration_ms: 0,
             metadata: Value::Null,
         };
         let text = lines(&[
-            denied("Permission denied (safety): sudo is not allowed"),
-            denied("Not run: this call needs approval (edit), but no one can approve it"),
-            denied("exit code 1"),
+            // The flag decides, whatever the text says.
+            end("blocked by the project's policy", true),
+            end(
+                "Not run: this call needs approval (edit), but no one can approve it",
+                true,
+            ),
+            end("Not run: looks like a denial but ran and failed", false),
             AgentEvent::SessionStart {
                 session_id: "s".into(),
                 model: "m".into(),
@@ -512,6 +525,20 @@ mod tests {
         assert_eq!(s.tool_denial_total(), 2);
         assert_eq!(
             s.tool_errors,
+            BTreeMap::from([("bash:error".to_string(), 1)])
+        );
+        // A build from before `not_run` is read by the text of the result.
+        let older = [
+            json!({"type": "tool_call_end", "id": "c", "name": "bash", "is_error": true,
+                   "content": "Permission denied (safety): sudo", "duration_ms": 0}),
+            json!({"type": "tool_call_end", "id": "c", "name": "bash", "is_error": true,
+                   "content": "exit code 1", "duration_ms": 0}),
+        ];
+        let older: String = older.iter().map(|v| format!("{v}\n")).collect();
+        let old = parse(&older);
+        assert_eq!(old.signals.tool_denial_total(), 1);
+        assert_eq!(
+            old.signals.tool_errors,
             BTreeMap::from([("bash:error".to_string(), 1)])
         );
         assert_eq!(

@@ -60,7 +60,9 @@ pub use store::{SavedPrompt, SessionLock, SessionMeta, SessionSnapshot, SessionS
 pub use tokens::{TokenCalibrator, estimate_tokens};
 pub use tool::{Tool, ToolOutput, ToolSpec};
 pub use tool_source::{SourceStatus, ToolSink, ToolSource};
-pub use types::{ContentBlock, Message, Role, StopReason, TerminationReason, ToolCall, Usage};
+pub use types::{
+    ContentBlock, ExitCode, Message, Role, StopReason, TerminationReason, ToolCall, Usage,
+};
 
 /// Re-exports plugin crates commonly need, so they agree on versions.
 pub mod reexports {

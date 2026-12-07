@@ -106,6 +106,7 @@ mod tests {
             name: "read_file".into(),
             content: "a\nb\nc".into(),
             is_error: false,
+            not_run: false,
             duration_ms: 3,
             metadata: Value::Null,
         };

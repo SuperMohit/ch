@@ -24,7 +24,7 @@ pub struct PrintResult {
     pub reason: String,
     /// The error message or stop reason, when there is one.
     pub detail: Option<String>,
-    /// The process exit code for `reason` (see [`exit_code`]).
+    /// The process exit code for `reason` ([`TerminationReason::exit_code`]).
     pub exit_code: i32,
     /// Text of the last assistant message.
     pub final_text: String,
@@ -35,23 +35,6 @@ pub struct PrintResult {
     /// Cost of this run in USD (0 when pricing isn't configured).
     pub cost: f64,
     pub duration_ms: u64,
-}
-
-/// Process exit code for a termination reason.
-///
-/// done 0, error 1, step_limit 2, context_overflow 3, hook_stop 4, prompt_denied 5,
-/// refused 6, cancelled 130.
-pub fn exit_code(reason: &TerminationReason) -> i32 {
-    match reason {
-        TerminationReason::Done => 0,
-        TerminationReason::Error { .. } => 1,
-        TerminationReason::StepLimit => 2,
-        TerminationReason::ContextOverflow { .. } => 3,
-        TerminationReason::HookStop { .. } => 4,
-        TerminationReason::PromptDenied { .. } => 5,
-        TerminationReason::Refused => 6,
-        TerminationReason::Cancelled => 130,
-    }
 }
 
 fn reason_detail(reason: &TerminationReason) -> Option<String> {
@@ -184,7 +167,7 @@ impl<O: Write, E: Write> Printer<'_, O, E> {
 }
 
 /// Runs `opts.prompt` as one turn, writing output to `out` and `err`, then ends the
-/// session. The caller maps the result to an exit code with [`exit_code`].
+/// session. The caller exits with the result's `exit_code`.
 ///
 /// This is the whole frontend minus Ctrl-C handling, so tests can capture output.
 pub async fn run_with<O, E>(
@@ -236,7 +219,7 @@ where
         session_id: session.id().to_string(),
         reason: turn.reason.label().to_string(),
         detail: reason_detail(&turn.reason),
-        exit_code: exit_code(&turn.reason),
+        exit_code: turn.reason.exit_code(),
         final_text: turn.final_text.clone(),
         steps: turn.steps,
         usage: session.usage().since(&usage_before),
@@ -247,40 +230,4 @@ where
     printer.drain(&mut rx);
     printer.finish(&result);
     Ok(result)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn exit_codes() {
-        assert_eq!(exit_code(&TerminationReason::Done), 0);
-        assert_eq!(
-            exit_code(&TerminationReason::Error {
-                message: "x".into()
-            }),
-            1
-        );
-        assert_eq!(exit_code(&TerminationReason::StepLimit), 2);
-        assert_eq!(
-            exit_code(&TerminationReason::ContextOverflow {
-                message: "x".into()
-            }),
-            3
-        );
-        assert_eq!(
-            exit_code(&TerminationReason::HookStop {
-                hook: "s".into(),
-                reason: "r".into()
-            }),
-            4
-        );
-        assert_eq!(
-            exit_code(&TerminationReason::PromptDenied { reason: "r".into() }),
-            5
-        );
-        assert_eq!(exit_code(&TerminationReason::Refused), 6);
-        assert_eq!(exit_code(&TerminationReason::Cancelled), 130);
-    }
 }

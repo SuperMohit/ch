@@ -381,6 +381,7 @@ mod tests {
             name: name.into(),
             content: content.into(),
             is_error: false,
+            not_run: false,
             duration_ms: 1,
             metadata: Value::Null,
         }

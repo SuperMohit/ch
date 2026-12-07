@@ -17,7 +17,8 @@
 //! - `json`: nothing until the end, then one [`PrintResult`] object.
 //! - `stream-json`: every [`ch_kernel::AgentEvent`] as one JSON line, then the result.
 //!
-//! The process exit code comes from the turn's termination reason, see [`exit_code`].
+//! The process exit code comes from the turn's termination reason, see
+//! `TerminationReason::exit_code`.
 
 mod approvers;
 mod render;
@@ -31,7 +32,7 @@ use ch_kernel::{Frontend, Plugin, PluginManifest, RegisterCx, Session};
 use serde::{Deserialize, Serialize};
 
 pub use approvers::{AutoAllow, AutoDeny};
-pub use run::{PrintResult, exit_code, run_with};
+pub use run::{PrintResult, run_with};
 
 /// Plugin id.
 pub const PLUGIN_ID: &str = "frontend-print";

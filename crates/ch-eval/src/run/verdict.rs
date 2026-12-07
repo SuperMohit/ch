@@ -2,6 +2,8 @@
 
 use std::time::Duration;
 
+use ch_kernel::TerminationReason;
+
 use crate::backend::Exit;
 use crate::events;
 use crate::ledger::RunCalls;
@@ -43,7 +45,13 @@ pub fn classify(
     if let Some(e) = &exit.start_error {
         return Verdict::Infra(format!("the agent's container didn't start: {e}"));
     }
-    let ended_normally = exit.timed_out || matches!(exit.code, Some(0 | 2 | 3 | 4 | 5 | 6 | 130));
+    // One of ch's own exit codes other than an error's.
+    let ended_normally = exit.timed_out
+        || exit.code.is_some_and(|code| {
+            TerminationReason::EXIT_CODES
+                .iter()
+                .any(|e| e.code == code && !e.error)
+        });
     if let Some(calls) = calls {
         let last = || {
             let status = match calls.last_status {
