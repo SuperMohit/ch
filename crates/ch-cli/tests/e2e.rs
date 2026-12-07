@@ -164,6 +164,66 @@ fn edits_are_denied_without_permission_in_print_mode() {
     assert!(calc.contains("return a - b"), "the file must be untouched");
 }
 
+/// On macOS `ps -wwE` shows any same-user process's starting environment, so `ch`
+/// re-executes itself with its environment in a socket. A command the model runs reads
+/// `ch`'s entry (its parent, `$PPID`) and finds neither the API key nor an ordinary
+/// variable there, while its own environment still has the ordinary one, and not the
+/// hand-off's variable. The environment is larger than a pipe holds (64 KiB).
+#[cfg(target_os = "macos")]
+#[test]
+fn ps_shows_none_of_the_environment_on_macos() {
+    let (dir, ws) = fixture();
+    let home = dir.path().join("home");
+    let pid = std::process::id();
+    let key = format!("sk-ant-e2e-key-{pid}");
+    let plain = format!("plain-e2e-value-{pid}");
+    let script = dir.path().join("ps.script.json");
+    let big = "x".repeat(100_000);
+    let command = "ps -wwE -o command= -p $PPID > ps.txt; printf %s \"$CH_E2E_PLAIN\" > plain.txt; \
+                   printf %s \"${CH_ENV_FD-unset}\" > fd.txt; printf %s \"${#CH_E2E_BIG}\" > big.txt";
+    let steps = serde_json::json!([
+        {"tool_calls": [{"name": "bash", "input": {"command": command}}]},
+        {"text": "done"}
+    ]);
+    std::fs::write(&script, steps.to_string()).unwrap();
+    let mut args = vec!["-p".to_string(), "look".into()];
+    // Without its `--permission-mode` and `--allow`.
+    args.extend(common_args(&ws).into_iter().skip(6));
+    args.extend([
+        "--cwd".into(),
+        ws.to_str().unwrap().into(),
+        "--permission-mode".into(),
+        "bypass".into(),
+        "--set".into(),
+        format!("plugins.provider-scripted.script=\"{}\"", script.display()),
+    ]);
+    let out = Command::new(env!("CARGO_BIN_EXE_ch"))
+        .args(&args)
+        .env("CH_HOME", &home)
+        .env("ANTHROPIC_API_KEY", &key)
+        .env("CH_E2E_PLAIN", &plain)
+        .env("CH_E2E_BIG", &big)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "exit {:?}\nstderr: {}",
+        out.status.code(),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let ps = std::fs::read_to_string(ws.join("ps.txt")).unwrap();
+    // `ps` did print the environment: the handoff's own variable is in it.
+    assert!(ps.contains("CH_ENV_FD="), "{ps}");
+    assert!(!ps.contains(&key), "{ps}");
+    assert!(!ps.contains(&plain), "{ps}");
+    let read = |name: &str| std::fs::read_to_string(ws.join(name)).unwrap();
+    assert_eq!(read("plain.txt"), plain);
+    assert_eq!(read("fd.txt"), "unset");
+    assert_eq!(read("big.txt"), "100000");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!stderr.contains("couldn't hide"), "{stderr}");
+}
+
 /// Snapshot of what the model is sent: the assembled system prompt, the tools, and the
 /// shape of every request. Changes to prompts or plugins show up here for review.
 #[tokio::test]

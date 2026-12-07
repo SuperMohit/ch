@@ -13,10 +13,11 @@
 //! There is deliberately no setting to pass them through, since a project's
 //! `.ch/config.toml` could otherwise expose the user's key to the model.
 //!
-//! This hides them from a command's own environment, not from `ch`'s: on macOS any
-//! process of the same user can read another's starting environment (`ps -wwE -p
-//! <pid>`). On Linux `ch` makes itself non-dumpable at startup, which closes
-//! `/proc/<pid>/environ`.
+//! This hides them from a command's own environment. `ch`'s own is kept out of
+//! `/proc/<pid>/environ` and `ps` at startup: on Linux `ch` makes itself non-dumpable;
+//! on macOS, where any process of the same user can read another's starting
+//! environment (`ps -wwE -p <pid>`), `ch` re-executes itself with its environment in a
+//! socket (`crates/ch-cli/src/env_handoff.rs`).
 //!
 //! ```toml
 //! [plugins.executor-local]
