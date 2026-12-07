@@ -39,7 +39,7 @@ pub use context::{
 };
 pub use cx::Cx;
 pub use events::{AgentEvent, CompactionKind, ConversationChange, EventBus, EventSink};
-pub use executor::{ExecRequest, ExecResult, Executor, SecretEnv};
+pub use executor::{ExecRequest, ExecResult, Executor, SecretEnv, SecretKind};
 pub use frontend::Frontend;
 pub use history::{Event, EventId, History};
 pub use hook::{

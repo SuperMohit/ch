@@ -120,8 +120,18 @@ impl RegisterCx<'_> {
         self.builder.secret_env.add(name);
     }
 
-    /// Every variable declared with [`RegisterCx::add_secret_env`], by any plugin, read
-    /// at the time of use. Executors keep this to hide them.
+    /// Declares that environment variable `name` holds a credential this plugin passes
+    /// on, such as a token an MCP server's config reads. Executors remove it from
+    /// commands' environment unless the user gives it back (`executor-local`'s
+    /// `keep_env`), which they can't do for a variable declared with
+    /// [`RegisterCx::add_secret_env`].
+    pub fn add_credential_env(&mut self, name: &str) {
+        self.builder.secret_env.add_credential(name);
+    }
+
+    /// Every variable declared with [`RegisterCx::add_secret_env`] or
+    /// [`RegisterCx::add_credential_env`], by any plugin, with its kind, read at the
+    /// time of use. Executors keep this to hide them.
     pub fn secret_env(&self) -> SecretEnv {
         self.builder.secret_env.clone()
     }

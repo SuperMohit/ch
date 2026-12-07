@@ -169,6 +169,16 @@ impl ServerConfig {
         vars.dedup();
         vars
     }
+
+    /// The [`variables`](Self::variables) that hold credentials; see
+    /// [`credential_variables`](crate::launch::credential_variables).
+    pub fn credential_variables(&self) -> Vec<String> {
+        let values: Vec<&str> = match &self.transport {
+            Transport::Stdio { env, .. } => env.values().map(Secret::expose).collect(),
+            Transport::Http { headers, .. } => headers.values().map(Secret::expose).collect(),
+        };
+        crate::launch::credential_variables(values)
+    }
 }
 
 /// Whether `name` is a valid server name.

@@ -418,3 +418,119 @@ async fn a_variable_a_plugin_declares_secret_is_hidden() {
     let r = exec.run(put_back, CancellationToken::new()).await.unwrap();
     assert_eq!(r.stdout, "unset");
 }
+
+/// Declares `var` a credential it passes on, as mcp-bridge does with a server's token.
+struct DeclaresCredential(&'static str);
+
+impl ch_kernel::Plugin for DeclaresCredential {
+    fn manifest(&self) -> ch_kernel::PluginManifest {
+        ch_kernel::PluginManifest::new("servers", "starts servers that read a token")
+    }
+    fn register(&self, cx: &mut ch_kernel::RegisterCx<'_>) -> anyhow::Result<()> {
+        cx.add_credential_env(self.0);
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn keep_env_gives_a_credential_back_but_never_a_provider_key() {
+    // HOME is always set, so it stands in for a token an MCP server's config reads.
+    assert!(std::env::var_os("HOME").is_some());
+    let build = |declarer: std::sync::Arc<dyn ch_kernel::Plugin>, config: &str| {
+        ch_kernel::RegistryBuilder::build(
+            vec![ch_executor_local::plugin(), declarer],
+            &ch_kernel::Config::parse(config).unwrap(),
+            Path::new("/tmp"),
+        )
+    };
+    let home = std::env::var("HOME").unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let home_seen = |registry: ch_kernel::Registry| {
+        let req = request(
+            "printf '%s' \"${HOME-unset}\"",
+            dir.path(),
+            Duration::from_secs(5),
+        );
+        let home = home.clone();
+        async move {
+            let exec = registry.executor(Some("local")).unwrap().unwrap();
+            let out = exec
+                .run(req, CancellationToken::new())
+                .await
+                .unwrap()
+                .stdout;
+            assert!(out == "unset" || out == home, "{out}");
+            out == home
+        }
+    };
+    let keep = "[plugins.executor-local]\nkeep_env = [\"HOME\"]";
+    let credential = std::sync::Arc::new(DeclaresCredential("HOME"));
+    assert!(!home_seen(build(credential.clone(), "").unwrap()).await);
+    assert!(home_seen(build(credential, keep).unwrap()).await);
+    // A provider's key under a name no setting shows: registration can't refuse it,
+    // but commands still don't get it.
+    let key = std::sync::Arc::new(DeclaresSecret("HOME"));
+    assert!(!home_seen(build(key, keep).unwrap()).await);
+
+    let build = |config: &str| build(std::sync::Arc::new(DeclaresCredential("T")), config);
+    let err = format!(
+        "{:#}",
+        build("[plugins.executor-local]\nkeep_env = [\"ANTHROPIC_API_KEY\"]")
+            .err()
+            .expect("keep_env named a provider key")
+    );
+    assert!(err.contains("provider's API key"), "{err}");
+    // A variable an `api_key_env` names, whichever provider's section it is in.
+    let err = ch_kernel::RegistryBuilder::build(
+        vec![
+            ch_executor_local::plugin(),
+            std::sync::Arc::new(KeyFromConfig),
+        ],
+        &ch_kernel::Config::parse(
+            "[plugins.provider-keyed]\napi_key_env = \"HOME\"\n\
+             [plugins.executor-local]\nkeep_env = [\"HOME\"]",
+        )
+        .unwrap(),
+        Path::new("/tmp"),
+    )
+    .err()
+    .expect("keep_env named a provider key");
+    let err = format!("{err:#}");
+    assert!(err.contains("provider's API key"), "{err}");
+}
+
+/// A provider that reads its key from the variable `api_key_env` names, as the
+/// built-in ones do.
+struct KeyFromConfig;
+
+#[derive(Default, serde::Deserialize)]
+struct KeyConfig {
+    api_key_env: String,
+}
+
+impl ch_kernel::Plugin for KeyFromConfig {
+    fn manifest(&self) -> ch_kernel::PluginManifest {
+        ch_kernel::PluginManifest::new("provider-keyed", "a provider with a key setting")
+    }
+    fn register(&self, cx: &mut ch_kernel::RegisterCx<'_>) -> anyhow::Result<()> {
+        let config: KeyConfig = cx.config()?;
+        cx.add_secret_env(&config.api_key_env);
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn keep_env_never_applies_to_a_provider_key() {
+    // Through the builder too, not only the setting's check at registration.
+    let dir = tempfile::tempdir().unwrap();
+    let exec = LocalExecutor::default()
+        .hide_env(["HOME".to_string()])
+        .keep_env(["HOME".to_string()]);
+    let req = request(
+        "printf '%s' \"${HOME-unset}\"",
+        dir.path(),
+        Duration::from_secs(5),
+    );
+    let r = exec.run(req, CancellationToken::new()).await.unwrap();
+    assert_eq!(r.stdout, "unset");
+}

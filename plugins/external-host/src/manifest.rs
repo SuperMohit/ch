@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, bail};
 use ch_kernel::util::printable;
+use ch_mcp_bridge::launch::credential_variables;
 use serde::Deserialize;
 
 /// Lowest hook priority a plugin may ask for: the permission check runs at -100 and
@@ -100,6 +101,12 @@ impl std::fmt::Debug for Manifest {
 }
 
 impl Manifest {
+    /// The credentials `env` reads from ch's environment; see
+    /// [`credential_variables`].
+    pub fn credential_variables(&self) -> Vec<String> {
+        credential_variables(self.env.values().map(String::as_str))
+    }
+
     pub fn parse(text: &str, dir: &Path) -> anyhow::Result<Self> {
         let mut m: Manifest = toml::from_str(text)?;
         m.dir = dir.to_path_buf();

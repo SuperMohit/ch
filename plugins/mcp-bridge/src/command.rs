@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use ch_kernel::util::printable;
 use ch_kernel::{CmdCx, Command, Outcome, SourceStatus, ToolSource as _};
 
-use crate::launch::{describe, trust_hash};
+use crate::launch::{describe, hidden_note, trust_hash};
 use crate::server::{McpServer, endpoint};
 use crate::{Bridge, ServerConfig};
 
@@ -95,6 +95,10 @@ impl McpCommand {
                 endpoint(s.config()),
                 status_text(status)
             ));
+            let hidden = s.config().credential_variables();
+            if !hidden.is_empty() {
+                lines.push(format!("  hidden from commands: {}", hidden_note(&hidden)));
+            }
         }
         for s in &untrusted {
             lines.push(format!(
@@ -189,6 +193,10 @@ impl McpCommand {
         }
         lock(&self.bridge.untrusted).retain(|s| s.name != name);
         lock(&self.bridge.shown).retain(|(n, _)| n != name);
+        // Before it starts, so no command runs with its token after it does.
+        for var in cfg.credential_variables() {
+            self.bridge.secret_env.add_credential(&var);
+        }
         let server = Arc::new(McpServer::trusted(cfg, places.clone(), hash));
         lock(&self.bridge.servers).push(server.clone());
         let id = server.id().to_string();

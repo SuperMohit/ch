@@ -36,6 +36,31 @@ impl Places {
     }
 }
 
+/// The `${VAR}` names `values` read, sorted, without the ones every server and
+/// external plugin inherits anyway ([`INHERITED_ENV`], such as `HOME`): the
+/// credentials commands the model runs shouldn't get.
+pub fn credential_variables<'a>(values: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let mut vars: Vec<String> = values
+        .into_iter()
+        .flat_map(variables_in)
+        .filter(|v| !INHERITED_ENV.contains(&v.as_str()))
+        .collect();
+    vars.sort();
+    vars.dedup();
+    vars
+}
+
+/// The credential names a server reads, with what that costs commands and how to give
+/// one back: shown in `/mcp` and the trust prompt, so a command that breaks for lack
+/// of one (`gh` without `GITHUB_TOKEN`) is explained.
+pub fn hidden_note(hidden: &[String]) -> String {
+    format!(
+        "{} (commands the model runs don't get them unless \
+         `[plugins.executor-local] keep_env` lists them; it can't list a provider's key)",
+        ch_kernel::util::printable(&hidden.join(", "))
+    )
+}
+
 /// `${VAR}` names in `text`, in order: exactly the variables [`expand`] would read,
 /// found by running it, so the two can't disagree (`${${KEY}}` reads `KEY`).
 pub fn variables_in(text: &str) -> Vec<String> {
@@ -359,6 +384,10 @@ pub fn describe(cfg: &ServerConfig, places: &Places) -> Vec<(String, String)> {
     let vars = cfg.variables();
     if !vars.is_empty() {
         out.push(("reads".into(), printable(&vars.join(", "))));
+    }
+    let hidden = cfg.credential_variables();
+    if !hidden.is_empty() {
+        out.push(("hidden from commands".into(), hidden_note(&hidden)));
     }
     if !cfg.read_only_tools.is_empty() && !cfg.origin.is_project() {
         out.push((

@@ -166,6 +166,7 @@ A session file saved before ledgers existed counts only the built-in tools as it
 **Environment**
 
 - **What a child gets.** Children start with a cleared environment plus `PATH`, `HOME`, `USER`, `LANG`, `TERM`, `TMPDIR` and `SHELL`, plus their configured `env`. They don't get `ANTHROPIC_API_KEY` or other credentials ch holds.
+- **What commands lose.** The `${VAR}`s a started server's or plugin's configuration reads, except the inherited names above, are declared as credentials (`RegisterCx::add_credential_env`), so the executor removes them from the model's commands. A project server's are declared when it is trusted. `[plugins.executor-local] keep_env` gives named credentials back (for example `GITHUB_TOKEN` for `gh`), never a provider's key (`RegisterCx::add_secret_env`). `/mcp` and the trust prompt list the hidden names. A stdio child still holds its credentials in its own environment, which other processes of the same user can read.
 - **Variables.** `${VAR}` is expanded only inside `env` and header values, and the trust prompt lists every variable an entry reads.
 - **Working directory.** User-level servers start in the user's home directory unless they set `cwd = "workspace"`. They learn the workspace through MCP roots and `CH_WORKSPACE`. This keeps a repo's `.npmrc` or `uv.toml` away from a trusted `npx` or `uvx` command. Project servers start in the workspace.
 
